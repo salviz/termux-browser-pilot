@@ -95,11 +95,12 @@ class NativeFirefoxSession:
     """
 
     def __init__(self, display=":99", window_size="1920,1080",
-                 user_data_dir=None, proxy=None):
+                 user_data_dir=None, proxy=None, instance_id="default"):
         self._display = display
         self._window_size = window_size
         self._user_data_dir = user_data_dir
         self._proxy = proxy
+        self._instance_id = instance_id
         self._firefox_proc = None
         self._callback_server = None
         self._callback_port = None
@@ -194,7 +195,8 @@ class NativeFirefoxSession:
             }
             # Set download directory
             import json as _json
-            dl_dir = os.path.join(os.path.expanduser("~/.tbp"), "downloads")
+            from .instance_config import get_downloads_dir
+            dl_dir = get_downloads_dir(self._instance_id)
             os.makedirs(dl_dir, mode=0o700, exist_ok=True)
             prefs["browser.download.dir"] = _json.dumps(dl_dir)
             prefs["browser.helperApps.neverAsk.saveToDisk"] = (

@@ -41,9 +41,10 @@ class Pilot:
             title = await pilot.title()
     """
 
-    def __init__(self, cdp_port=9222, display=":99", headless_xvfb=True,
+    def __init__(self, cdp_port=None, display=None, headless_xvfb=True,
                  session_file=None, user_data_dir=None, gpu_mode="auto",
-                 window_size="auto", browser="auto", proxy=None):
+                 window_size="auto", browser="auto", proxy=None,
+                 instance_id="default"):
         """Initialize Pilot.
 
         Args:
@@ -59,12 +60,17 @@ class Pilot:
             browser: "firefox" (default, passes CF natively),
                 "chromium", or "auto" (= firefox).
             proxy: Proxy URL (http://host:port or socks5://host:port).
+            instance_id: Instance identifier for multi-instance support.
+                Each instance gets isolated resources. Default is "default".
         """
+        from .instance_config import get_lock_path
+
         # Resolve browser choice
         if browser == "auto":
             browser = "firefox"
         self._browser_type = browser
         self._proxy = proxy
+        self._instance_id = instance_id
 
         # Resolve window size from device if auto
         if window_size == "auto":
@@ -79,8 +85,9 @@ class Pilot:
             window_size=window_size,
             browser_type=browser,
             proxy=proxy,
+            instance_id=instance_id,
         )
-        self._lock = SessionLock()
+        self._lock = SessionLock(lock_path=get_lock_path(instance_id))
         self._session = None
         self._session_file = session_file
         self.page = None
@@ -140,6 +147,7 @@ class Pilot:
                 window_size=self._browser.window_size,
                 user_data_dir=self._browser._external_user_data_dir,
                 proxy=self._proxy,
+                instance_id=self._instance_id,
             )
             await self._session.connect()
         else:
