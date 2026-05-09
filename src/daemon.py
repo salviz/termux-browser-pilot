@@ -19,12 +19,33 @@ import time
 
 logger = logging.getLogger(__name__)
 
+# Module-level paths — these are set per-process by _setup_instance_paths()
+# when a Daemon starts. Each instance runs in its own process, so this
+# singleton-per-process pattern is safe and avoids refactoring every handler.
 TBP_DIR = os.path.expanduser("~/.tbp")
 SOCKET_PATH = os.path.join(TBP_DIR, "daemon.sock")
 PID_PATH = os.path.join(TBP_DIR, "daemon.pid")
 LOG_PATH = os.path.join(TBP_DIR, "daemon.log")
 DOWNLOAD_DIR = os.path.join(TBP_DIR, "downloads")
 FIREFOX_PROFILE_DIR = os.path.join(TBP_DIR, "firefox_profile")
+
+
+def _setup_instance_paths(instance_id="default"):
+    """Set module-level paths for the given instance.
+
+    Must be called once per daemon process before any path is accessed.
+    """
+    global TBP_DIR, SOCKET_PATH, PID_PATH, LOG_PATH, DOWNLOAD_DIR, FIREFOX_PROFILE_DIR
+    from .instance_config import (
+        get_instance_dir, get_socket_path, get_pid_path, get_log_path,
+        get_firefox_profile_dir, get_downloads_dir,
+    )
+    TBP_DIR = get_instance_dir(instance_id)
+    SOCKET_PATH = get_socket_path(instance_id)
+    PID_PATH = get_pid_path(instance_id)
+    LOG_PATH = get_log_path(instance_id)
+    DOWNLOAD_DIR = get_downloads_dir(instance_id)
+    FIREFOX_PROFILE_DIR = get_firefox_profile_dir(instance_id)
 
 
 def _draw_cursor_overlay(path, cx, cy):
@@ -50,11 +71,12 @@ class Daemon:
     """Background daemon managing browser and socket server."""
 
     def __init__(self, browser="firefox", session_file=None,
-                 idle_timeout=None, proxy=None):
+                 idle_timeout=None, proxy=None, instance_id="default"):
         self._browser_type = browser
         self._session_file = session_file
         self._idle_timeout = idle_timeout  # Auto-shutdown after N seconds idle
         self._proxy = proxy  # SOCKS5/HTTP proxy (e.g. socks5://127.0.0.1:1080)
+        self._instance_id = instance_id
         self.pilot = None
         self._start_time = None
         self._last_activity = None
@@ -66,6 +88,10 @@ class Daemon:
 
     async def run(self):
         """Main daemon entry point."""
+        _setup_instance_paths(self._instance_id)
+        from .instance_config import ensure_instance_dirs
+        ensure_instance_dirs(self._instance_id)
+
         os.makedirs(TBP_DIR, mode=0o700, exist_ok=True)
         os.makedirs(DOWNLOAD_DIR, mode=0o700, exist_ok=True)
 
@@ -93,6 +119,7 @@ class Daemon:
             session_file=self._session_file,
             user_data_dir=FIREFOX_PROFILE_DIR,
             proxy=self._proxy,
+            instance_id=self._instance_id,
         )
         await self.pilot.start()
         self._start_time = time.time()
@@ -5312,14 +5339,21 @@ def main():
                         help="Auto-shutdown after N seconds idle (0=disabled)")
     parser.add_argument("--proxy", default=None,
                         help="Proxy URL (http://host:port or socks5://host:port)")
+    parser.add_argument("--instance", "-i", default="default",
+                        help="Instance ID for multi-instance support")
     args = parser.parse_args()
+
+    # Set up instance-specific paths early so PID/socket checks use the
+    # right locations.
+    _setup_instance_paths(args.instance)
 
     if args.action == "run":
         # Run in foreground (used internally)
         logging.basicConfig(level=logging.INFO,
                             format="%(asctime)s %(levelname)s %(message)s")
         daemon = Daemon(browser=args.browser, session_file=args.session,
-                        idle_timeout=args.idle_timeout, proxy=args.proxy)
+                        idle_timeout=args.idle_timeout, proxy=args.proxy,
+                        instance_id=args.instance)
         asyncio.run(daemon.run())
 
     elif args.action == "start":
@@ -5343,7 +5377,8 @@ def main():
             logging.basicConfig(level=logging.INFO,
                                 format="%(asctime)s %(levelname)s %(message)s")
             daemon = Daemon(browser=args.browser, session_file=args.session,
-                            idle_timeout=args.idle_timeout, proxy=args.proxy)
+                            idle_timeout=args.idle_timeout, proxy=args.proxy,
+                            instance_id=args.instance)
             asyncio.run(daemon.run())
         else:
             child_pid = _daemonize()
@@ -5364,7 +5399,8 @@ def main():
                     handlers=[logging.StreamHandler()],
                 )
                 daemon = Daemon(browser=args.browser, session_file=args.session,
-                                idle_timeout=args.idle_timeout, proxy=args.proxy)
+                                idle_timeout=args.idle_timeout, proxy=args.proxy,
+                                instance_id=args.instance)
                 asyncio.run(daemon.run())
 
     elif args.action == "stop":

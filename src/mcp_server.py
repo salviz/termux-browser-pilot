@@ -29,7 +29,9 @@ mcp = FastMCP(
 async def _send(action, params=None, timeout=120):
     """Send command to daemon, auto-starting if needed."""
     from .client import send_command
-    return await send_command(action, params, timeout=timeout)
+    instance_id = os.environ.get("TBP_INSTANCE", "default")
+    return await send_command(action, params, timeout=timeout,
+                              instance_id=instance_id)
 
 
 def _result(resp):
@@ -665,7 +667,7 @@ async def browser_console_clear() -> dict:
 
 @mcp.tool()
 async def browser_downloads() -> dict:
-    """List files in the browser download directory (~/.tbp/downloads/).
+    """List files in the browser download directory (per-instance).
 
     Returns file names, sizes, and modification times.
     Firefox auto-downloads files here without showing a save dialog.
@@ -1335,7 +1337,7 @@ async def browser_session_save(name: str) -> dict:
     """Save all open tabs as a named session.
 
     Iterates through tabs (Ctrl+1-9), collects URL and title.
-    Stored in ~/.tbp/sessions/{name}.json.
+    Stored per-instance in ~/.tbp/instances/{id}/sessions/{name}.json.
 
     Args:
         name: Session name (alphanumeric, hyphens, underscores only).
@@ -1991,7 +1993,9 @@ async def browser_restart() -> dict:
     except Exception:
         pass
     import asyncio as _asyncio
-    socket_path = os.path.expanduser("~/.tbp/daemon.sock")
+    from .instance_config import get_socket_path
+    instance_id = os.environ.get("TBP_INSTANCE", "default")
+    socket_path = get_socket_path(instance_id)
     for _ in range(30):
         if not os.path.exists(socket_path):
             break

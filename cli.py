@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 async def cmd_start(args):
     """Start the browser daemon."""
     from src.client import is_daemon_running
-    if is_daemon_running():
+    if is_daemon_running(instance_id=args.instance):
         print("Daemon already running")
         return
 
@@ -45,12 +45,14 @@ async def cmd_start(args):
                             format="%(asctime)s %(levelname)s %(message)s")
         daemon = Daemon(browser=args.browser,
                         idle_timeout=getattr(args, 'idle_timeout', None),
-                        proxy=getattr(args, 'proxy', None))
+                        proxy=getattr(args, 'proxy', None),
+                        instance_id=args.instance)
         await daemon.run()
     else:
         # Launch daemon as subprocess
         cmd = [sys.executable, "-m", "src.daemon", "start",
-               "--browser", args.browser]
+               "--browser", args.browser,
+               "--instance", args.instance]
         if getattr(args, 'idle_timeout', None):
             cmd += ["--idle-timeout", str(args.idle_timeout)]
         if getattr(args, 'proxy', None):
@@ -62,11 +64,12 @@ async def cmd_start(args):
 async def cmd_stop(args):
     """Stop the browser daemon."""
     from src.client import is_daemon_running, send_command
-    if not is_daemon_running():
+    if not is_daemon_running(instance_id=args.instance):
         print("No daemon running")
         return
     try:
-        resp = await send_command("shutdown", timeout=10)
+        resp = await send_command("shutdown", timeout=10,
+                                  instance_id=args.instance)
         if resp.get("success"):
             print("Daemon shutting down...")
             # Wait for process to exit
@@ -81,10 +84,11 @@ async def cmd_stop(args):
 async def cmd_status(args):
     """Show daemon status."""
     from src.client import is_daemon_running, send_command
-    if not is_daemon_running():
+    if not is_daemon_running(instance_id=args.instance):
         _output(args, {"success": False, "error": "No daemon running"})
         return
-    resp = await send_command("status", browser=args.browser)
+    resp = await send_command("status", browser=args.browser,
+                              instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -107,7 +111,7 @@ async def cmd_goto(args):
         "cloudflare": getattr(args, "cloudflare", False),
     }
     resp = await send_command("goto", params, timeout=args.timeout + 10,
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -122,7 +126,7 @@ async def cmd_click_d(args):
     """Click element (daemon-backed)."""
     from src.client import send_command
     params = {"target": args.target, "human": getattr(args, "human", False)}
-    resp = await send_command("click", params, browser=args.browser)
+    resp = await send_command("click", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -135,7 +139,7 @@ async def cmd_type_d(args):
     """Type into element (daemon-backed)."""
     from src.client import send_command
     params = {"target": args.target, "text": args.text}
-    resp = await send_command("type", params, browser=args.browser)
+    resp = await send_command("type", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -149,7 +153,7 @@ async def cmd_text_d(args):
     from src.client import send_command
     params = {"selector": getattr(args, "selector", None),
               "limit": getattr(args, "limit", None)}
-    resp = await send_command("text", params, browser=args.browser)
+    resp = await send_command("text", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -163,7 +167,7 @@ async def cmd_html_d(args):
     from src.client import send_command
     params = {"selector": getattr(args, "selector", None),
               "limit": getattr(args, "limit", None)}
-    resp = await send_command("html", params, browser=args.browser)
+    resp = await send_command("html", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -176,7 +180,7 @@ async def cmd_links_d(args):
     """List links (daemon-backed)."""
     from src.client import send_command
     params = {"limit": getattr(args, "limit", 100)}
-    resp = await send_command("links", params, browser=args.browser)
+    resp = await send_command("links", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -190,7 +194,7 @@ async def cmd_eval_d(args):
     """Evaluate JavaScript (daemon-backed)."""
     from src.client import send_command
     params = {"expression": args.expression}
-    resp = await send_command("eval", params, browser=args.browser)
+    resp = await send_command("eval", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -208,7 +212,7 @@ async def cmd_screenshot_d(args):
     from src.client import send_command
     path = os.path.abspath(getattr(args, "path", None) or "screenshot.png")
     params = {"path": path, "full": getattr(args, "full", False)}
-    resp = await send_command("screenshot", params, browser=args.browser)
+    resp = await send_command("screenshot", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -220,7 +224,7 @@ async def cmd_screenshot_d(args):
 async def cmd_press_d(args):
     """Press key (daemon-backed)."""
     from src.client import send_command
-    resp = await send_command("press", {"key": args.key}, browser=args.browser)
+    resp = await send_command("press", {"key": args.key}, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -234,7 +238,7 @@ async def cmd_scroll_d(args):
     from src.client import send_command
     amount = abs(args.amount) if args.down else -abs(args.amount)
     resp = await send_command("scroll", {"amount": amount},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -247,7 +251,7 @@ async def cmd_wait_d(args):
     """Wait seconds (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("wait", {"seconds": args.seconds},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
 
@@ -257,7 +261,7 @@ async def cmd_waitfor_d(args):
     from src.client import send_command
     params = {"selector": args.selector, "timeout": args.timeout}
     resp = await send_command("waitfor", params, timeout=args.timeout + 10,
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -271,18 +275,18 @@ async def cmd_cookies_d(args):
     from src.client import send_command
     if args.clear:
         resp = await send_command("cookies", {"action": "clear"},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif args.save:
         resp = await send_command("cookies", {"action": "save",
                                   "path": os.path.abspath(args.save)},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif args.load:
         resp = await send_command("cookies", {"action": "load",
                                   "path": os.path.abspath(args.load)},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     else:
         resp = await send_command("cookies", {"action": "list"},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
 
     if _json_mode(args):
         _output(args, resp)
@@ -306,7 +310,7 @@ async def cmd_a11y_d(args):
     """Accessibility tree (daemon-backed)."""
     from src.client import send_command
     params = {"limit": getattr(args, "limit", None)}
-    resp = await send_command("a11y", params, browser=args.browser)
+    resp = await send_command("a11y", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -321,7 +325,7 @@ async def cmd_navigate(args):
     """Navigate (legacy — spawns new browser)."""
     from src.pilot import Pilot
     session_file = getattr(args, "session", None)
-    async with Pilot(session_file=session_file, browser=args.browser) as pilot:
+    async with Pilot(session_file=session_file, browser=args.browser, instance_id=args.instance) as pilot:
         if args.cloudflare:
             url = await pilot.goto_cf(args.url, timeout=args.timeout)
             print(f"Final URL: {url}")
@@ -345,7 +349,7 @@ async def cmd_navigate(args):
 async def cmd_fingerprint(args):
     """Check browser fingerprint for bot detection."""
     from src.pilot import Pilot
-    async with Pilot(browser=args.browser) as pilot:
+    async with Pilot(browser=args.browser, instance_id=args.instance) as pilot:
         url = args.url or "https://bot.sannysoft.com"
         await pilot.goto(url, timeout=args.timeout)
         await pilot.wait(3)
@@ -364,13 +368,47 @@ async def cmd_device(args):
 
 async def cmd_kill(args):
     """Force-kill any running browser session."""
-    from src.lock import SessionLock, DEFAULT_LOCK_PATH
-    # Also stop daemon if running
     from src.client import is_daemon_running
-    from src.daemon import PID_PATH as DAEMON_PID_PATH, SOCKET_PATH as DAEMON_SOCK
-    if is_daemon_running():
-        from src._utils import read_pid_file
-        dpid = read_pid_file(DAEMON_PID_PATH)
+    from src.instance_config import list_instances, get_pid_path, get_socket_path, get_lock_path
+    from src._utils import read_pid_file
+
+    if getattr(args, 'all', False):
+        # Kill all instances
+        instances = list_instances()
+        if not instances:
+            print("No instances found")
+            return
+        for inst in instances:
+            pid = read_pid_file(get_pid_path(inst))
+            if pid:
+                try:
+                    import signal as _sig
+                    os.kill(pid, _sig.SIGTERM)
+                    print(f"Sent SIGTERM to instance '{inst}' (PID {pid})")
+                except ProcessLookupError:
+                    pass
+            for p in (get_socket_path(inst), get_pid_path(inst)):
+                try:
+                    os.unlink(p)
+                except FileNotFoundError:
+                    pass
+            lock = get_lock_path(inst)
+            if os.path.exists(lock):
+                try:
+                    os.unlink(lock)
+                except FileNotFoundError:
+                    pass
+        print("All instances killed")
+        return
+
+    # Kill specific instance
+    instance_id = args.instance
+    pid_path = get_pid_path(instance_id)
+    socket_path = get_socket_path(instance_id)
+    lock_path = get_lock_path(instance_id)
+
+    if is_daemon_running(instance_id):
+        dpid = read_pid_file(pid_path)
         if dpid:
             try:
                 import signal as _sig
@@ -378,15 +416,14 @@ async def cmd_kill(args):
                 print(f"Sent SIGTERM to daemon (PID {dpid})")
             except ProcessLookupError:
                 pass
-        for p in (DAEMON_SOCK, DAEMON_PID_PATH):
+        for p in (socket_path, pid_path):
             try:
                 os.unlink(p)
             except FileNotFoundError:
                 pass
 
-    if os.path.exists(DEFAULT_LOCK_PATH):
-        from src._utils import read_pid_file
-        pid = read_pid_file(DEFAULT_LOCK_PATH)
+    if os.path.exists(lock_path):
+        pid = read_pid_file(lock_path)
         if pid:
             try:
                 import signal
@@ -397,7 +434,7 @@ async def cmd_kill(args):
         else:
             print("Invalid PID file")
         try:
-            os.unlink(DEFAULT_LOCK_PATH)
+            os.unlink(lock_path)
         except FileNotFoundError:
             pass
         print("Lock released")
@@ -443,6 +480,8 @@ def main():
     )
     from src import __version__
     parser.add_argument("--version", "-V", action="version", version=f"tbp {__version__}")
+    parser.add_argument("--instance", "-i", default="default",
+                        help="Instance ID for multi-instance support")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # ── Daemon lifecycle ──
@@ -1039,6 +1078,7 @@ def main():
     p.set_defaults(func=cmd_device)
 
     p = sub.add_parser("kill", help="Force-kill everything", parents=[common])
+    p.add_argument("--all", action="store_true", help="Kill all instances")
     p.set_defaults(func=cmd_kill)
 
     args = parser.parse_args()
@@ -1077,7 +1117,7 @@ async def cmd_pdf_d(args):
         params["page_ranges"] = args.page_ranges
     if getattr(args, "no_background", False):
         params["print_background"] = False
-    resp = await send_command("pdf", params, browser=args.browser)
+    resp = await send_command("pdf", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1092,7 +1132,7 @@ async def cmd_find_d(args):
     params = {"text": args.text, "limit": args.limit}
     if args.role:
         params["role"] = args.role
-    resp = await send_command("find", params, browser=args.browser)
+    resp = await send_command("find", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1116,7 +1156,7 @@ async def cmd_tab_d(args):
         params["url"] = args.url
     elif args.tab_action == "goto":
         params["index"] = args.index
-    resp = await send_command(action, params, browser=args.browser)
+    resp = await send_command(action, params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1133,7 +1173,7 @@ async def cmd_block_d(args):
     """Block URL patterns (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("block", {"patterns": args.patterns},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1148,7 +1188,7 @@ async def cmd_unblock_d(args):
     """Unblock URL patterns (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("unblock", {"patterns": args.patterns},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1162,7 +1202,7 @@ async def cmd_unblock_d(args):
 async def cmd_blocklist_d(args):
     """List blocked patterns (daemon-backed)."""
     from src.client import send_command
-    resp = await send_command("blocklist", browser=args.browser)
+    resp = await send_command("blocklist", browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1190,7 +1230,7 @@ async def cmd_macro_d(args):
               file=sys.stderr)
         sys.exit(1)
     resp = await send_command("macro", {"steps": steps}, browser=args.browser,
-                              timeout=300)
+                              instance_id=args.instance, timeout=300)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1209,15 +1249,15 @@ async def cmd_console_d(args):
     from src.client import send_command
     action = args.console_action
     if action == "start":
-        resp = await send_command("console_start", browser=args.browser)
+        resp = await send_command("console_start", browser=args.browser, instance_id=args.instance)
     elif action == "stop":
-        resp = await send_command("console_stop", browser=args.browser)
+        resp = await send_command("console_stop", browser=args.browser, instance_id=args.instance)
     elif action == "logs":
         params = {"limit": getattr(args, "limit", 100),
                   "clear": getattr(args, "clear", False)}
-        resp = await send_command("console_logs", params, browser=args.browser)
+        resp = await send_command("console_logs", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("console_clear", browser=args.browser)
+        resp = await send_command("console_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1247,15 +1287,15 @@ async def cmd_network_d(args):
     from src.client import send_command
     action = args.network_action
     if action == "start":
-        resp = await send_command("network_start", browser=args.browser)
+        resp = await send_command("network_start", browser=args.browser, instance_id=args.instance)
     elif action == "stop":
-        resp = await send_command("network_stop", browser=args.browser)
+        resp = await send_command("network_stop", browser=args.browser, instance_id=args.instance)
     elif action == "logs":
         params = {"limit": getattr(args, "limit", 100),
                   "clear": getattr(args, "clear", False)}
-        resp = await send_command("network_logs", params, browser=args.browser)
+        resp = await send_command("network_logs", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("network_clear", browser=args.browser)
+        resp = await send_command("network_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1285,15 +1325,15 @@ async def cmd_observe_d(args):
     from src.client import send_command
     action = args.observe_action
     if action == "start":
-        resp = await send_command("observe_start", browser=args.browser)
+        resp = await send_command("observe_start", browser=args.browser, instance_id=args.instance)
     elif action == "stop":
-        resp = await send_command("observe_stop", browser=args.browser)
+        resp = await send_command("observe_stop", browser=args.browser, instance_id=args.instance)
     elif action == "logs":
         params = {"limit": getattr(args, "limit", 100),
                   "clear": getattr(args, "clear", False)}
-        resp = await send_command("mutations", params, browser=args.browser)
+        resp = await send_command("mutations", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("mutations_clear", browser=args.browser)
+        resp = await send_command("mutations_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1326,7 +1366,7 @@ async def cmd_screenshot_element_d(args):
     from src.client import send_command
     path = os.path.abspath(getattr(args, "path", None) or "element.png")
     params = {"target": args.target, "path": path}
-    resp = await send_command("screenshot_element", params, browser=args.browser)
+    resp = await send_command("screenshot_element", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1345,7 +1385,7 @@ async def cmd_drag_d(args):
         params["dx"] = args.dx
     if getattr(args, "dy", 0):
         params["dy"] = args.dy
-    resp = await send_command("drag", params, browser=args.browser)
+    resp = await send_command("drag", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1360,18 +1400,18 @@ async def cmd_iframe_d(args):
     from src.client import send_command
     action = args.iframe_action
     if action == "list":
-        resp = await send_command("iframe_list", browser=args.browser)
+        resp = await send_command("iframe_list", browser=args.browser, instance_id=args.instance)
     elif action == "eval":
         params = {"selector": args.selector, "expression": args.expression}
-        resp = await send_command("iframe_eval", params, browser=args.browser)
+        resp = await send_command("iframe_eval", params, browser=args.browser, instance_id=args.instance)
     elif action == "text":
         params = {"selector": args.selector}
         if getattr(args, "inner", None):
             params["inner_selector"] = args.inner
-        resp = await send_command("iframe_text", params, browser=args.browser)
+        resp = await send_command("iframe_text", params, browser=args.browser, instance_id=args.instance)
     elif action == "click":
         params = {"selector": args.selector, "target": args.target}
-        resp = await send_command("iframe_click", params, browser=args.browser)
+        resp = await send_command("iframe_click", params, browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1406,7 +1446,7 @@ async def cmd_upload_d(args):
     from src.client import send_command
     path = os.path.abspath(args.path)
     params = {"selector": args.selector, "path": path}
-    resp = await send_command("upload", params, browser=args.browser)
+    resp = await send_command("upload", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1424,9 +1464,9 @@ async def cmd_geo_d(args):
         params = {"latitude": args.latitude, "longitude": args.longitude}
         if getattr(args, "accuracy", None) is not None:
             params["accuracy"] = args.accuracy
-        resp = await send_command("geo_set", params, browser=args.browser)
+        resp = await send_command("geo_set", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("geo_clear", browser=args.browser)
+        resp = await send_command("geo_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1448,9 +1488,9 @@ async def cmd_useragent_d(args):
     action = args.ua_action
     if action == "set":
         params = {"useragent": args.useragent}
-        resp = await send_command("useragent_set", params, browser=args.browser)
+        resp = await send_command("useragent_set", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("useragent_clear", browser=args.browser)
+        resp = await send_command("useragent_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1480,7 +1520,7 @@ async def cmd_cookie_set_d(args):
         params["secure"] = True
     if getattr(args, "samesite", ""):
         params["samesite"] = args.samesite
-    resp = await send_command("cookie_set", params, browser=args.browser)
+    resp = await send_command("cookie_set", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1501,7 +1541,7 @@ async def cmd_storage_d(args):
         params["value"] = args.value
     if action == "list":
         params["limit"] = getattr(args, "limit", 100)
-    resp = await send_command("storage", params, browser=args.browser)
+    resp = await send_command("storage", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1530,10 +1570,10 @@ async def cmd_clipboard_d(args):
     from src.client import send_command
     action = args.clip_action
     if action == "read":
-        resp = await send_command("clipboard_read", browser=args.browser)
+        resp = await send_command("clipboard_read", browser=args.browser, instance_id=args.instance)
     elif action == "write":
         resp = await send_command("clipboard_write", {"text": args.text},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1563,7 +1603,7 @@ async def cmd_form_fill_d(args):
               file=sys.stderr)
         sys.exit(1)
     resp = await send_command("form_fill", {"fields": fields},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1591,11 +1631,11 @@ async def cmd_headers_d(args):
             k, v = pair.split(":", 1)
             headers[k.strip()] = v.strip()
         resp = await send_command("headers_set", {"headers": headers},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("headers_clear", browser=args.browser)
+        resp = await send_command("headers_clear", browser=args.browser, instance_id=args.instance)
     elif action == "list":
-        resp = await send_command("headers_list", browser=args.browser)
+        resp = await send_command("headers_list", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1619,7 +1659,7 @@ async def cmd_headers_d(args):
 async def cmd_perf_d(args):
     """Page performance metrics (daemon-backed)."""
     from src.client import send_command
-    resp = await send_command("perf", browser=args.browser)
+    resp = await send_command("perf", browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1650,14 +1690,14 @@ async def cmd_attr_d(args):
         params = {"selector": args.selector}
         if getattr(args, "name", None):
             params["name"] = args.name
-        resp = await send_command("attr_get", params, browser=args.browser)
+        resp = await send_command("attr_get", params, browser=args.browser, instance_id=args.instance)
     elif action == "set":
         params = {"selector": args.selector, "name": args.name,
                   "value": args.value}
-        resp = await send_command("attr_set", params, browser=args.browser)
+        resp = await send_command("attr_set", params, browser=args.browser, instance_id=args.instance)
     elif action == "remove":
         params = {"selector": args.selector, "name": args.name}
-        resp = await send_command("attr_remove", params, browser=args.browser)
+        resp = await send_command("attr_remove", params, browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1689,15 +1729,15 @@ async def cmd_profile_d(args):
     action = args.profile_action
     if action == "save":
         resp = await send_command("profile_save", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif action == "load":
         resp = await send_command("profile_load", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif action == "list":
-        resp = await send_command("profile_list", browser=args.browser)
+        resp = await send_command("profile_list", browser=args.browser, instance_id=args.instance)
     elif action == "delete":
         resp = await send_command("profile_delete", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1731,13 +1771,13 @@ async def cmd_search_d(args):
         params = {"query": args.query}
         if getattr(args, "case_sensitive", False):
             params["case_sensitive"] = True
-        resp = await send_command("search", params, browser=args.browser)
+        resp = await send_command("search", params, browser=args.browser, instance_id=args.instance)
     elif action == "next":
-        resp = await send_command("search_next", browser=args.browser)
+        resp = await send_command("search_next", browser=args.browser, instance_id=args.instance)
     elif action == "prev":
-        resp = await send_command("search_prev", browser=args.browser)
+        resp = await send_command("search_prev", browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("search_clear", browser=args.browser)
+        resp = await send_command("search_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1761,13 +1801,13 @@ async def cmd_shadow_d(args):
     action = args.shadow_action
     if action == "query":
         resp = await send_command("shadow_query", {"selector": args.selector},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif action == "text":
         resp = await send_command("shadow_text", {"selector": args.selector},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     elif action == "click":
         resp = await send_command("shadow_click", {"selector": args.selector},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1794,15 +1834,15 @@ async def cmd_responses_d(args):
     from src.client import send_command
     action = args.responses_action
     if action == "start":
-        resp = await send_command("responses_start", browser=args.browser)
+        resp = await send_command("responses_start", browser=args.browser, instance_id=args.instance)
     elif action == "stop":
-        resp = await send_command("responses_stop", browser=args.browser)
+        resp = await send_command("responses_stop", browser=args.browser, instance_id=args.instance)
     elif action == "logs":
         params = {"limit": getattr(args, "limit", 100),
                   "clear": getattr(args, "clear", False)}
-        resp = await send_command("responses_logs", params, browser=args.browser)
+        resp = await send_command("responses_logs", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("responses_clear", browser=args.browser)
+        resp = await send_command("responses_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1833,16 +1873,18 @@ async def cmd_session_d(args):
     action = args.session_action
     if action == "save":
         resp = await send_command("session_save", {"name": args.name},
-                                  browser=args.browser, timeout=60)
+                                  browser=args.browser, instance_id=args.instance,
+                                  timeout=60)
     elif action == "load":
         resp = await send_command("session_load", {"name": args.name,
                                   "timeout": args.timeout},
-                                  browser=args.browser, timeout=300)
+                                  browser=args.browser, instance_id=args.instance,
+                                  timeout=300)
     elif action == "list":
-        resp = await send_command("session_list", browser=args.browser)
+        resp = await send_command("session_list", browser=args.browser, instance_id=args.instance)
     elif action == "delete":
         resp = await send_command("session_delete", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1880,14 +1922,14 @@ async def cmd_css_d(args):
         params = {"css": css_text}
         if getattr(args, "id", None):
             params["id"] = args.id
-        resp = await send_command("css_inject", params, browser=args.browser)
+        resp = await send_command("css_inject", params, browser=args.browser, instance_id=args.instance)
     elif action == "remove":
         params = {}
         if getattr(args, "id", None):
             params["id"] = args.id
-        resp = await send_command("css_remove", params, browser=args.browser)
+        resp = await send_command("css_remove", params, browser=args.browser, instance_id=args.instance)
     elif action == "list":
-        resp = await send_command("css_list", browser=args.browser)
+        resp = await send_command("css_list", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1928,7 +1970,7 @@ async def cmd_waitact_d(args):
     else:
         params["action"] = "click"
     resp = await send_command("waitact", params, browser=args.browser,
-                              timeout=args.timeout + 15)
+                              instance_id=args.instance, timeout=args.timeout + 15)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -1951,15 +1993,15 @@ async def cmd_events_d(args):
         params = {}
         if getattr(args, "types", None):
             params["types"] = args.types
-        resp = await send_command("events_start", params, browser=args.browser)
+        resp = await send_command("events_start", params, browser=args.browser, instance_id=args.instance)
     elif action == "stop":
-        resp = await send_command("events_stop", browser=args.browser)
+        resp = await send_command("events_stop", browser=args.browser, instance_id=args.instance)
     elif action == "logs":
         params = {"limit": getattr(args, "limit", 100),
                   "clear": getattr(args, "clear", False)}
-        resp = await send_command("events_logs", params, browser=args.browser)
+        resp = await send_command("events_logs", params, browser=args.browser, instance_id=args.instance)
     elif action == "clear":
-        resp = await send_command("events_clear", browser=args.browser)
+        resp = await send_command("events_clear", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -1996,9 +2038,9 @@ async def cmd_viewport_d(args):
     action = args.viewport_action
     if action == "set":
         params = {"width": args.width, "height": args.height}
-        resp = await send_command("viewport_set", params, browser=args.browser)
+        resp = await send_command("viewport_set", params, browser=args.browser, instance_id=args.instance)
     elif action == "get":
-        resp = await send_command("viewport_get", browser=args.browser)
+        resp = await send_command("viewport_get", browser=args.browser, instance_id=args.instance)
     else:
         resp = {"success": False, "error": f"Unknown action: {action}"}
 
@@ -2019,7 +2061,7 @@ async def cmd_viewport_d(args):
 async def cmd_downloads_d(args):
     """List downloads (daemon-backed)."""
     from src.client import send_command
-    resp = await send_command("downloads", browser=args.browser)
+    resp = await send_command("downloads", browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2050,7 +2092,7 @@ async def cmd_highlight_d(args):
         params = {"selector": args.selector, "color": args.color}
         if args.label:
             params["label"] = args.label
-        resp = await send_command("highlight", params, browser=args.browser)
+        resp = await send_command("highlight", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2062,7 +2104,7 @@ async def cmd_highlight_d(args):
         params = {}
         if args.selector:
             params["selector"] = args.selector
-        resp = await send_command("highlight_clear", params, browser=args.browser)
+        resp = await send_command("highlight_clear", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2077,7 +2119,7 @@ async def cmd_auth_d(args):
     action = args.auth_action
     if action == "save":
         resp = await send_command("auth_save", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2087,7 +2129,7 @@ async def cmd_auth_d(args):
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "load":
         resp = await send_command("auth_load", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2098,7 +2140,7 @@ async def cmd_auth_d(args):
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "delete":
         resp = await send_command("auth_delete", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2106,7 +2148,7 @@ async def cmd_auth_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "list":
-        resp = await send_command("auth_list", browser=args.browser)
+        resp = await send_command("auth_list", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2134,7 +2176,7 @@ async def cmd_throttle_d(args):
         else:
             print("Error: provide --preset or --latency", file=sys.stderr)
             return
-        resp = await send_command("throttle_set", params, browser=args.browser)
+        resp = await send_command("throttle_set", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2143,7 +2185,7 @@ async def cmd_throttle_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "clear":
-        resp = await send_command("throttle_clear", browser=args.browser)
+        resp = await send_command("throttle_clear", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2151,7 +2193,7 @@ async def cmd_throttle_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "get":
-        resp = await send_command("throttle_get", browser=args.browser)
+        resp = await send_command("throttle_get", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2168,7 +2210,7 @@ async def cmd_annotate_d(args):
     params = {"path": path, "max": args.max, "full": args.full}
     if args.selector:
         params["selector"] = args.selector
-    resp = await send_command("screenshot_annotate", params, browser=args.browser)
+    resp = await send_command("screenshot_annotate", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2185,7 +2227,7 @@ async def cmd_annotate_d(args):
 async def cmd_audit_d(args):
     """Page health audit (daemon-backed)."""
     from src.client import send_command
-    resp = await send_command("audit", browser=args.browser)
+    resp = await send_command("audit", browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2223,7 +2265,7 @@ async def cmd_mock_d(args):
             "status": args.status,
             "content_type": args.content_type,
         }
-        resp = await send_command("mock_set", params, browser=args.browser)
+        resp = await send_command("mock_set", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2235,7 +2277,7 @@ async def cmd_mock_d(args):
         params = {}
         if args.pattern:
             params["pattern"] = args.pattern
-        resp = await send_command("mock_clear", params, browser=args.browser)
+        resp = await send_command("mock_clear", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2244,7 +2286,7 @@ async def cmd_mock_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "list":
-        resp = await send_command("mock_list", browser=args.browser)
+        resp = await send_command("mock_list", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2265,7 +2307,7 @@ async def cmd_snapshot_d(args):
     action = args.snapshot_action
     if action == "take":
         resp = await send_command("snapshot_take", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2277,7 +2319,7 @@ async def cmd_snapshot_d(args):
     elif action == "diff":
         resp = await send_command("snapshot_diff",
                                   {"name1": args.name1, "name2": args.name2},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2303,7 +2345,7 @@ async def cmd_snapshot_d(args):
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "delete":
         resp = await send_command("snapshot_delete", {"name": args.name},
-                                  browser=args.browser)
+                                  browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2311,7 +2353,7 @@ async def cmd_snapshot_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "list":
-        resp = await send_command("snapshot_list", browser=args.browser)
+        resp = await send_command("snapshot_list", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2329,7 +2371,7 @@ async def cmd_dblclick_d(args):
     """Double-click element (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("dblclick", {"target": args.target},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2351,7 +2393,7 @@ async def cmd_select_d(args):
     else:
         print("Error: provide --value, --label, or --index", file=sys.stderr)
         return
-    resp = await send_command("select", params, browser=args.browser)
+    resp = await send_command("select", params, browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2366,7 +2408,7 @@ async def cmd_check_d(args):
     from src.client import send_command
     resp = await send_command("check", {"selector": args.selector,
                                          "action": args.action},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2380,7 +2422,7 @@ async def cmd_input_value_d(args):
     """Read input field value (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("input_value", {"selector": args.selector},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2395,7 +2437,7 @@ async def cmd_element_state_d(args):
     """Query element state (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("element_state", {"selector": args.selector},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2422,7 +2464,7 @@ async def cmd_bounding_box_d(args):
     """Get element bounding box (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("bounding_box", {"selector": args.selector},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2438,7 +2480,7 @@ async def cmd_scroll_to_d(args):
     from src.client import send_command
     resp = await send_command("scroll_to", {"selector": args.selector,
                                              "block": args.block},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2451,7 +2493,7 @@ async def cmd_set_content_d(args):
     """Load raw HTML content (daemon-backed)."""
     from src.client import send_command
     resp = await send_command("set_content", {"html": args.html},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2469,7 +2511,7 @@ async def cmd_dialog_d(args):
         params = {"accept": True}
         if args.prompt_text:
             params["prompt_text"] = args.prompt_text
-        resp = await send_command("dialog_handle", params, browser=args.browser)
+        resp = await send_command("dialog_handle", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2477,7 +2519,7 @@ async def cmd_dialog_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "dismiss":
-        resp = await send_command("dialog_dismiss", browser=args.browser)
+        resp = await send_command("dialog_dismiss", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2488,7 +2530,7 @@ async def cmd_dialog_d(args):
         params = {"limit": args.limit}
         if args.clear:
             params["clear"] = True
-        resp = await send_command("dialog_logs", params, browser=args.browser)
+        resp = await send_command("dialog_logs", params, browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2501,7 +2543,7 @@ async def cmd_dialog_d(args):
         else:
             print(f"Error: {resp.get('error')}", file=sys.stderr)
     elif action == "clear":
-        resp = await send_command("dialog_clear", browser=args.browser)
+        resp = await send_command("dialog_clear", browser=args.browser, instance_id=args.instance)
         if _json_mode(args):
             _output(args, resp)
         elif resp.get("success"):
@@ -2515,7 +2557,7 @@ async def cmd_waitfor_response_d(args):
     from src.client import send_command
     resp = await send_command("waitfor_response",
                               {"pattern": args.pattern, "timeout": args.wait_timeout},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2530,7 +2572,8 @@ async def cmd_waitfor_response_d(args):
 async def send_simple(args, action):
     """Send simple daemon command with no extra params."""
     from src.client import send_command
-    resp = await send_command(action, browser=args.browser)
+    resp = await send_command(action, browser=args.browser,
+                              instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):
@@ -2547,7 +2590,7 @@ async def send_simple_target(args, action):
     """Send daemon command with a target parameter."""
     from src.client import send_command
     resp = await send_command(action, {"target": args.target},
-                              browser=args.browser)
+                              browser=args.browser, instance_id=args.instance)
     if _json_mode(args):
         _output(args, resp)
     elif resp.get("success"):

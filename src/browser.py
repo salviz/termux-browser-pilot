@@ -33,10 +33,7 @@ _FORCE_SINGLE_PROCESS = os.environ.get(
     "TBP_SINGLE_PROCESS", ""
 ).lower() in ("1", "true", "yes")
 
-# Default config
-XVFB_DISPLAY = ":99"
 XVFB_RESOLUTION = "1920x1080x24"
-CDP_PORT = 9222
 CHROMIUM_BIN = shutil.which("chromium-browser") or shutil.which("chromium") or "chromium-browser"
 # Chromium flags for Termux — minimal set to avoid automation fingerprint
 CHROMIUM_BASE_FLAGS = [
@@ -83,10 +80,12 @@ def _get_gl_flags(gpu_mode):
 class BrowserPilot:
     """Manages Xvfb and browser (Chromium or Firefox) lifecycle."""
 
-    def __init__(self, display=XVFB_DISPLAY, cdp_port=CDP_PORT,
+    def __init__(self, display=None, cdp_port=None,
                  headless_xvfb=True, chromium_bin=CHROMIUM_BIN,
                  window_size="1920,1080", user_data_dir=None,
-                 gpu_mode="auto", browser_type="chromium", proxy=None):
+                 gpu_mode="auto", browser_type="chromium", proxy=None,
+                 instance_id="default"):
+        self.instance_id = instance_id
         self.display = display
         self.cdp_port = cdp_port
         self.headless_xvfb = headless_xvfb
@@ -114,6 +113,16 @@ class BrowserPilot:
                     f"Chromium not found at '{self.chromium_bin}'. "
                     f"Install with: pkg install chromium"
                 )
+
+        # Auto-discover resources if not explicitly provided
+        if self.display is None:
+            from .instance_config import find_free_display
+            self.display = find_free_display()
+            logger.info("Auto-discovered Xvfb display %s", self.display)
+        if self.cdp_port is None and self.browser_type != "firefox":
+            from .instance_config import find_free_port
+            self.cdp_port = find_free_port()
+            logger.info("Auto-discovered CDP port %d", self.cdp_port)
 
         if self.headless_xvfb:
             await self._start_xvfb()
@@ -157,46 +166,47 @@ class BrowserPilot:
 
     async def _start_xvfb(self):
         """Launch Xvfb virtual display (non-blocking)."""
-        # Kill any existing Xvfb on this display
-        proc = await asyncio.create_subprocess_exec(
-            "pkill", "-f", f"Xvfb {self.display}( |$)",
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
-        await asyncio.sleep(0.3)
+        display_num = self.display.lstrip(":")
 
         # Clean stale Xvfb lock files (left after OOM kills/crashes)
-        display_num = self.display.lstrip(":")
-        for stale in (f"/tmp/.X{display_num}-lock",
-                      f"/tmp/.X11-unix/X{display_num}"):
+        # but do NOT kill existing Xvfb — another instance may be using it.
+        tmpdir = tempfile.gettempdir()
+        for stale in (os.path.join(tmpdir, f".X{display_num}-lock"),
+                      os.path.join(tmpdir, f".X11-unix/X{display_num}")):
             try:
+                # Only remove if the lock is stale (no owning process)
+                if stale.endswith("-lock") and os.path.exists(stale):
+                    try:
+                        with open(stale, "r") as f:
+                            pid_str = f.read().strip()
+                        if pid_str:
+                            pid = int(pid_str, 0)
+                            os.kill(pid, 0)
+                            # Process is alive — don't remove
+                            continue
+                    except (ValueError, OSError, ProcessLookupError):
+                        pass
                 os.unlink(stale)
             except (FileNotFoundError, OSError):
                 pass
 
         w, h = self.window_size.split(",")
         resolution = f"{w}x{h}x24"
+        env = {**os.environ, "DISPLAY": self.display}
         self._xvfb_proc = await asyncio.create_subprocess_exec(
             "Xvfb", self.display, "-screen", "0", resolution,
             "-ac", "-nolisten", "tcp",
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
+            env=env,
         )
-        os.environ["DISPLAY"] = self.display
         await asyncio.sleep(0.5)
+
+        if self._xvfb_proc.returncode is not None:
+            raise RuntimeError(f"Xvfb failed to start on {self.display}")
 
         # Start a lightweight window manager (required for window
         # minimize/activate/raise operations used by DevTools management).
-        # Kill any existing openbox first.
-        proc = await asyncio.create_subprocess_exec(
-            "pkill", "-f", f"openbox.*{self.display}",
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await proc.wait()
-        env = os.environ.copy()
-        env["DISPLAY"] = self.display
         openbox_bin = shutil.which("openbox")
         if openbox_bin:
             self._wm_proc = await asyncio.create_subprocess_exec(
@@ -212,26 +222,13 @@ class BrowserPilot:
             self._wm_proc = None
             logger.warning("openbox not found — window management may not work")
 
-        if self._xvfb_proc.returncode is not None:
-            raise RuntimeError("Xvfb failed to start")
-
-        # Start lightweight WM (needed for keyboard shortcut routing)
-        if shutil.which("openbox"):
-            self._wm_proc = await asyncio.create_subprocess_exec(
-                "openbox", env={**os.environ, "DISPLAY": self.display},
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            await asyncio.sleep(0.3)
-
     async def _start_chromium(self):
         """Launch Chromium with CDP enabled (non-blocking).
 
         Uses multi-process mode by default. If Chromium crashes within 3s,
         auto-retries with --single-process as fallback.
         """
-        env = os.environ.copy()
-        env["DISPLAY"] = self.display
+        env = {**os.environ, "DISPLAY": self.display}
 
         if self._gpu_mode == "virgl" and self._virgl:
             env.update(self._virgl.get_env())
@@ -376,7 +373,7 @@ class BrowserPilot:
         self._wm_proc = None
         self._xvfb_proc = None
 
-        # Stop virgl server
+        # Stop virgl server only if we started it ( VirglManager is shared)
         if self._virgl:
             try:
                 await self._virgl.stop()
@@ -395,6 +392,11 @@ class BrowserPilot:
             except Exception as e:
                 logger.debug("Error cleaning user-data-dir: %s", e)
         self._user_data_dir = None
+
+        # Release display reservation so another instance can reuse it
+        if self.display:
+            from .instance_config import release_display
+            release_display(self.display)
 
     async def __aenter__(self):
         await self.start()

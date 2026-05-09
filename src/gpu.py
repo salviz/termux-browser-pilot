@@ -30,19 +30,27 @@ class VirglManager:
     async def start(self):
         """Start virgl_test_server_android in background.
 
-        Returns True if started successfully.
+        Returns True if started successfully. Idempotent — if already
+        running, returns True without restarting.
         """
         if not self.is_available():
             return False
 
-        # Kill any existing virgl server
-        kill_proc = await asyncio.create_subprocess_exec(
-            "pkill", "-f", "virgl_test_server_android",
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await kill_proc.wait()
-        await asyncio.sleep(0.3)
+        # Check if already running
+        try:
+            import subprocess as _subprocess
+            result = _subprocess.run(
+                ["pgrep", "-x", "virgl_test_server_android"],
+                capture_output=True, text=True, timeout=3
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                existing_pid = int(result.stdout.strip().split()[0])
+                logger.info(
+                    "virgl already running (pid %d)", existing_pid
+                )
+                return True
+        except (FileNotFoundError, _subprocess.TimeoutExpired, OSError, ValueError):
+            pass
 
         self._proc = await asyncio.create_subprocess_exec(
             "virgl_test_server_android",
