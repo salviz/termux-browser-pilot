@@ -105,7 +105,7 @@ Default instance ID is `"default"`; existing `~/.tbp/daemon.sock` paths are pres
 
 Multiple independent browser instances can run concurrently. Each instance gets its own daemon process, Unix socket, Xvfb display, CDP port, Firefox profile, and download directory.
 
-**Resource discovery:** `find_free_display()` scans `/tmp/.X{n}-lock` for display numbers 99-199. `find_free_port()` test-binds TCP ports 9222-9322. Both skip resources already in use.
+**Resource discovery:** `find_free_display()` scans `$TMPDIR/.X{n}-lock` (or `/tmp/.X{n}-lock`) for display numbers 99-199. `find_free_port()` test-binds TCP ports 9222-9322. Both skip resources already in use.
 
 **CLI:** Add `--instance/-i` to any command. Use `tbp kill --all` to terminate every instance.
 

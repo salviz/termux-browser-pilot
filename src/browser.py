@@ -170,8 +170,9 @@ class BrowserPilot:
 
         # Clean stale Xvfb lock files (left after OOM kills/crashes)
         # but do NOT kill existing Xvfb — another instance may be using it.
-        for stale in (f"/tmp/.X{display_num}-lock",
-                      f"/tmp/.X11-unix/X{display_num}"):
+        tmpdir = tempfile.gettempdir()
+        for stale in (os.path.join(tmpdir, f".X{display_num}-lock"),
+                      os.path.join(tmpdir, f".X11-unix/X{display_num}")):
             try:
                 # Only remove if the lock is stale (no owning process)
                 if stale.endswith("-lock") and os.path.exists(stale):
@@ -391,6 +392,11 @@ class BrowserPilot:
             except Exception as e:
                 logger.debug("Error cleaning user-data-dir: %s", e)
         self._user_data_dir = None
+
+        # Release display reservation so another instance can reuse it
+        if self.display:
+            from .instance_config import release_display
+            release_display(self.display)
 
     async def __aenter__(self):
         await self.start()

@@ -1,16 +1,24 @@
 """Instance-aware configuration and resource discovery for multi-instance TBP.
 
 Each browser instance gets isolated resources (socket, PID file, display,
-profile directory). The default instance ID is \"default\" for backward
+profile directory). The default instance ID is "default" for backward
 compatibility.
 """
 
 import glob
 import os
 import socket
+import tempfile
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 BASE_DIR = os.path.expanduser("~/.tbp")
 INSTANCES_DIR = os.path.join(BASE_DIR, "instances")
+DISPLAY_ALLOC_DIR = os.path.join(BASE_DIR, ".display_alloc")
+DISPLAY_ALLOC_LOCK = os.path.join(BASE_DIR, ".display_alloc.lock")
 
 
 def get_instance_dir(instance_id="default"):
@@ -74,8 +82,9 @@ def list_instances():
 
 def _is_display_in_use(display_num):
     """Check if an X11 display number is currently in use."""
-    lock_file = f"/tmp/.X{display_num}-lock"
-    unix_socket = f"/tmp/.X11-unix/X{display_num}"
+    tmpdir = tempfile.gettempdir()
+    lock_file = os.path.join(tmpdir, f".X{display_num}-lock")
+    unix_socket = os.path.join(tmpdir, f".X11-unix/X{display_num}")
     if os.path.exists(lock_file) or os.path.exists(unix_socket):
         # Verify the lock file references a live process
         if os.path.exists(lock_file):
@@ -93,21 +102,68 @@ def _is_display_in_use(display_num):
         # Socket exists but lock file is stale/missing — still in use
         if os.path.exists(unix_socket):
             return True
+
+    # Check our reservation file (prevents race when two instances start
+    # simultaneously and Xvfb hasn't written its lock file yet).
+    reserve_file = os.path.join(DISPLAY_ALLOC_DIR, str(display_num))
+    if os.path.exists(reserve_file):
+        try:
+            with open(reserve_file, "r") as f:
+                pid_str = f.read().strip()
+            if pid_str:
+                pid = int(pid_str, 0)
+                os.kill(pid, 0)
+                return True
+        except (ValueError, OSError, ProcessLookupError):
+            # Stale reservation — clean it up
+            try:
+                os.unlink(reserve_file)
+            except OSError:
+                pass
+
     return False
+
+
+def _find_and_reserve_display(start, end):
+    """Find and atomically reserve a free display number."""
+    os.makedirs(DISPLAY_ALLOC_DIR, exist_ok=True)
+    for display_num in range(start, end + 1):
+        if not _is_display_in_use(display_num):
+            reserve_file = os.path.join(DISPLAY_ALLOC_DIR, str(display_num))
+            with open(reserve_file, "w") as f:
+                f.write(str(os.getpid()))
+            return f":{display_num}"
+    raise RuntimeError(
+        f"No free X11 display found in range :{start}-:{end}"
+    )
 
 
 def find_free_display(start=99, end=199):
     """Find the first available X11 display number.
 
-    Scans /tmp for existing X11 lock files and Unix sockets.
-    Returns display string like \":99\".
+    Scans $TMPDIR (or /tmp) for existing X11 lock files and Unix sockets,
+    plus internal reservation files to avoid races during concurrent startup.
+    Returns display string like ":99".
     """
-    for display_num in range(start, end + 1):
-        if not _is_display_in_use(display_num):
-            return f":{display_num}"
-    raise RuntimeError(
-        f"No free X11 display found in range :{start}-:{end}"
-    )
+    # Serialize concurrent display allocation via flock so two processes
+    # can't reserve the same display before Xvfb writes its lock file.
+    if fcntl is not None:
+        os.makedirs(os.path.dirname(DISPLAY_ALLOC_LOCK), exist_ok=True)
+        with open(DISPLAY_ALLOC_LOCK, "w") as lock_f:
+            fcntl.flock(lock_f, fcntl.LOCK_EX)
+            return _find_and_reserve_display(start, end)
+    else:
+        return _find_and_reserve_display(start, end)
+
+
+def release_display(display):
+    """Remove the reservation for a display number (e.g. ':99')."""
+    display_num = display.lstrip(":")
+    reserve_file = os.path.join(DISPLAY_ALLOC_DIR, str(display_num))
+    try:
+        os.unlink(reserve_file)
+    except FileNotFoundError:
+        pass
 
 
 def _is_port_free(port):
