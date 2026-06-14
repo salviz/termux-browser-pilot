@@ -49,9 +49,11 @@ def _draw_cursor_overlay(path, cx, cy):
 class Daemon:
     """Background daemon managing browser and socket server."""
 
-    def __init__(self, browser="firefox", session_file=None,
-                 idle_timeout=None, proxy=None):
+    def __init__(self, browser="firefox", headed=False, display=None,
+                 session_file=None, idle_timeout=None, proxy=None):
         self._browser_type = browser
+        self._headed = headed
+        self._display = display
         self._session_file = session_file
         self._idle_timeout = idle_timeout  # Auto-shutdown after N seconds idle
         self._proxy = proxy  # SOCKS5/HTTP proxy (e.g. socks5://127.0.0.1:1080)
@@ -88,8 +90,15 @@ class Daemon:
             with open(_user_js, "w") as f:
                 f.write(_cert_pref + "\n")
         from .pilot import Pilot
+        # Default display: :0 for headed, :99 for headless
+        display = self._display
+        if not display:
+            display = ":0" if self._headed else ":99"
+
         self.pilot = Pilot(
             browser=self._browser_type,
+            display=display,
+            headless_xvfb=not self._headed,
             session_file=self._session_file,
             user_data_dir=FIREFOX_PROFILE_DIR,
             proxy=self._proxy,
@@ -5308,6 +5317,8 @@ def main():
     parser.add_argument("--session", "-s", default=None)
     parser.add_argument("--foreground", "-f", action="store_true",
                         help="Run in foreground (don't daemonize)")
+    parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--display", default=None)
     parser.add_argument("--idle-timeout", type=int, default=None,
                         help="Auto-shutdown after N seconds idle (0=disabled)")
     parser.add_argument("--proxy", default=None,
@@ -5318,7 +5329,8 @@ def main():
         # Run in foreground (used internally)
         logging.basicConfig(level=logging.INFO,
                             format="%(asctime)s %(levelname)s %(message)s")
-        daemon = Daemon(browser=args.browser, session_file=args.session,
+        daemon = Daemon(browser=args.browser, headed=args.headed,
+                        display=args.display, session_file=args.session,
                         idle_timeout=args.idle_timeout, proxy=args.proxy)
         asyncio.run(daemon.run())
 
@@ -5342,7 +5354,8 @@ def main():
         if args.foreground:
             logging.basicConfig(level=logging.INFO,
                                 format="%(asctime)s %(levelname)s %(message)s")
-            daemon = Daemon(browser=args.browser, session_file=args.session,
+            daemon = Daemon(browser=args.browser, headed=args.headed,
+                            display=args.display, session_file=args.session,
                             idle_timeout=args.idle_timeout, proxy=args.proxy)
             asyncio.run(daemon.run())
         else:
@@ -5363,7 +5376,8 @@ def main():
                     format="%(asctime)s %(levelname)s %(message)s",
                     handlers=[logging.StreamHandler()],
                 )
-                daemon = Daemon(browser=args.browser, session_file=args.session,
+                daemon = Daemon(browser=args.browser, headed=args.headed,
+                                display=args.display, session_file=args.session,
                                 idle_timeout=args.idle_timeout, proxy=args.proxy)
                 asyncio.run(daemon.run())
 

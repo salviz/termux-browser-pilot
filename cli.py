@@ -44,6 +44,8 @@ async def cmd_start(args):
         logging.basicConfig(level=logging.INFO,
                             format="%(asctime)s %(levelname)s %(message)s")
         daemon = Daemon(browser=args.browser,
+                        headed=args.headed,
+                        display=args.display,
                         idle_timeout=getattr(args, 'idle_timeout', None),
                         proxy=getattr(args, 'proxy', None))
         await daemon.run()
@@ -51,6 +53,10 @@ async def cmd_start(args):
         # Launch daemon as subprocess
         cmd = [sys.executable, "-m", "src.daemon", "start",
                "--browser", args.browser]
+        if args.headed:
+            cmd += ["--headed"]
+        if args.display:
+            cmd += ["--display", args.display]
         if getattr(args, 'idle_timeout', None):
             cmd += ["--idle-timeout", str(args.idle_timeout)]
         if getattr(args, 'proxy', None):
@@ -448,6 +454,8 @@ def main():
     # ── Daemon lifecycle ──
     p = sub.add_parser("start", help="Start browser daemon", parents=[common])
     p.add_argument("--foreground", "-f", action="store_true")
+    p.add_argument("--headed", action="store_true", help="Run in headed mode (visible window)")
+    p.add_argument("--display", help="X11 display to use (default: :0 for headed, :99 for headless)")
     p.add_argument("--idle-timeout", type=int, default=None,
                     help="Auto-shutdown after N seconds of inactivity")
     p.add_argument("--proxy", default=None,
